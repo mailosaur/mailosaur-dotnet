@@ -223,16 +223,18 @@ namespace Mailosaur.Test
 
         private void AssertWaits(params int[] expected) => Assert.Equal(expected, _waits);
 
-        private Task<MessageListResult> Search(string delay, int emptyResponses, int timeout = 60000, bool errorOnTimeout = true)
+        private Task<MessageListResult> Search(string delay, int emptyResponses, int timeout = 60000, bool? errorOnTimeout = null)
             => Search(request => request <= emptyResponses ? Empty(delay) : Match(delay), timeout, errorOnTimeout);
 
-        private Task<MessageListResult> Search(Func<int, HttpResponseMessage> script, int timeout = 60000, bool errorOnTimeout = true)
+        private Task<MessageListResult> Search(Func<int, HttpResponseMessage> script, int timeout = 60000, bool? errorOnTimeout = null)
         {
             Respond(script);
             var messages = WithFakeTime(new Messages(_httpClient));
             var criteria = new SearchCriteria { SentTo = "someone@abcd1234.mailosaur.net" };
 
-            return messages.SearchAsync("abcd1234", criteria, timeout: timeout, errorOnTimeout: errorOnTimeout);
+            return errorOnTimeout.HasValue
+                ? messages.SearchAsync("abcd1234", criteria, timeout: timeout, errorOnTimeout: errorOnTimeout.Value)
+                : messages.SearchAsync("abcd1234", criteria, timeout: timeout);
         }
 
         private Task<byte[]> GetPreview(string delay, int pendingResponses)
