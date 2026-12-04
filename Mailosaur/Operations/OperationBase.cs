@@ -2,7 +2,7 @@ namespace Mailosaur.Operations
 {
     using System;
     using System.Collections.Generic;
-    using System.IO;
+    using System.Globalization;
     using System.Linq;
     using System.Net;
     using System.Net.Http;
@@ -28,6 +28,18 @@ namespace Mailosaur.Operations
         /// Gets a reference to the HttpClient
         /// </summary>
         private readonly HttpClient _client;
+
+        internal Func<int, Task> Delay { get; set; } = Task.Delay;
+
+        internal Func<DateTime> UtcNow { get; set; } = () => DateTime.UtcNow;
+
+        internal static int PollDelay(string header, int pollCount)
+        {
+            var entries = (header ?? "").Split(',');
+            var entry = entries[Math.Min(pollCount, entries.Length - 1)].Trim();
+
+            return int.TryParse(entry, NumberStyles.None, CultureInfo.InvariantCulture, out var delay) ? delay : 1000;
+        }
 
         public Task ExecuteRequest(HttpMethod method, string path, object body = null)
         {
@@ -160,7 +172,7 @@ namespace Mailosaur.Operations
         private async Task ThrowExceptionAsync(HttpResponseMessage response)
         {
             string errorMessage = "";
-            string errorType = "";
+            string errorType;
 
             var httpResponseBody = (response.StatusCode != HttpStatusCode.NoContent) ?
                 await response.Content.ReadAsStringAsync() : "";
