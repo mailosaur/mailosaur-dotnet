@@ -1,7 +1,5 @@
 namespace Mailosaur.Operations
 {
-    using System;
-    using System.IO;
     using System.Linq;
     using System.Net.Http;
     using System.Threading.Tasks;
@@ -127,7 +125,7 @@ namespace Mailosaur.Operations
         {
             var timeout = 120000;
             var pollCount = 0;
-            var startTime = DateTime.UtcNow;
+            var startTime = UtcNow();
 
             while (true)
             {
@@ -139,24 +137,21 @@ namespace Mailosaur.Operations
                 }
 
                 response.Headers.TryGetValues("x-ms-delay", out var delayHeaderValues);
-                var delayString = delayHeaderValues?.FirstOrDefault() ?? "1000";
-                var delayPattern = delayString.Split(',').Select(x => int.Parse(x.Trim())).ToArray();
-
-                var delay = pollCount >= delayPattern.Length ?
-                    delayPattern[delayPattern.Length - 1] :
-                    delayPattern[pollCount];
+                var delay = PollDelay(delayHeaderValues?.FirstOrDefault(), pollCount);
 
                 pollCount++;
 
+                var elapsed = (int)(UtcNow() - startTime).TotalMilliseconds;
+
                 // Stop if timeout will be exceeded
-                if (((int)(DateTime.UtcNow - startTime).TotalMilliseconds) + delay > timeout)
+                if (delay > timeout - elapsed)
                 {
                     throw new MailosaurException(
                         $"An email preview was not generated in time. The email client may not be available, or the preview ID [{id}] may be incorrect.",
                         "preview_timeout");
                 }
 
-                Task.Delay(delay).Wait();
+                await Delay(delay);
             }
         }
     }

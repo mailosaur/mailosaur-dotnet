@@ -1,7 +1,6 @@
 namespace Mailosaur.Operations
 {
     using System;
-    using System.Linq;
     using System.Net.Http;
     using System.Threading.Tasks;
     using Mailosaur.Models;
@@ -327,7 +326,7 @@ namespace Mailosaur.Operations
         public async Task<MessageListResult> SearchAsync(string server, SearchCriteria criteria, int? page = null, int? itemsPerPage = null, int? timeout = null, DateTime? receivedAfter = null, bool errorOnTimeout = true, string dir = null)
         {
             var pollCount = 0;
-            var startTime = DateTime.UtcNow;
+            var startTime = UtcNow();
 
             while (true)
             {
@@ -336,17 +335,14 @@ namespace Mailosaur.Operations
                 if (timeout == null || timeout == 0 || result.MessageListResult.Items.Count != 0)
                     return result.MessageListResult;
 
-                var delayPattern = (string.IsNullOrWhiteSpace(result.DelayHeader) ? "1000" : result.DelayHeader)
-                    .Split(',').Select(x => Int32.Parse(x)).ToArray();
-
-                var delay = pollCount >= delayPattern.Length ?
-                    delayPattern[delayPattern.Length - 1] :
-                    delayPattern[pollCount];
+                var delay = PollDelay(result.DelayHeader, pollCount);
 
                 pollCount++;
 
+                var elapsed = (int)(UtcNow() - startTime).TotalMilliseconds;
+
                 // Stop if timeout will be exceeded
-                if (((int)(DateTime.UtcNow - startTime).TotalMilliseconds) + delay > timeout)
+                if (delay > timeout - elapsed)
                 {
                     if (errorOnTimeout == false)
                     {
@@ -356,7 +352,7 @@ namespace Mailosaur.Operations
                     throw new MailosaurException($"No matching messages found in time. By default, only messages received in the last hour are checked (use receivedAfter to override this). The search criteria used for this query was [{JsonConvert.SerializeObject(criteria)}] which timed out after {timeout}ms", "search_timeout");
                 }
 
-                Task.Delay(delay).Wait();
+                await Delay(delay);
             }
         }
 

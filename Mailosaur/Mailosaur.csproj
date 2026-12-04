@@ -25,4 +25,7 @@
     <Compile Remove="Mailosaur\IEmails.cs" />
     <Compile Remove="Mailosaur\IMailosaurAPI.cs" />
   </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Mailosaur.Test" />
+  </ItemGroup>
 </Project>
