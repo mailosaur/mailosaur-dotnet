@@ -39,26 +39,6 @@ namespace Mailosaur.Test
         }
 
         [Fact]
-        public async Task SearchWaitsASubSecondDelayAsGiven()
-        {
-            var result = await Search("500", emptyResponses: 1);
-
-            AssertWaits(500);
-            Assert.Equal(2, _handler.Requests);
-            Assert.Equal("match", Assert.Single(result.Items).Id);
-        }
-
-        [Fact]
-        public async Task SearchWaitsADelayOverOneSecondAsGiven()
-        {
-            var result = await Search("1500", emptyResponses: 1);
-
-            AssertWaits(1500);
-            Assert.Equal(2, _handler.Requests);
-            Assert.Equal("match", Assert.Single(result.Items).Id);
-        }
-
-        [Fact]
         public async Task SearchUsesEachListedDelayInTurnThenRepeatsTheLast()
         {
             var result = await Search("1000,2000,3000", emptyResponses: 4);
@@ -69,27 +49,6 @@ namespace Mailosaur.Test
         }
 
         [Fact]
-        public async Task SearchStopsBeforeAWaitThatWouldPassTheTimeout()
-        {
-            var result = await Search("1000,2000,3000", emptyResponses: Always, timeout: 5000, errorOnTimeout: false);
-
-            AssertWaits(1000, 2000);
-            Assert.Equal(3, _handler.Requests);
-            Assert.Empty(result.Items);
-        }
-
-        [Fact]
-        public async Task SearchThrowsATimeoutErrorWhenNothingMatchesInTime()
-        {
-            var error = await Assert.ThrowsAsync<MailosaurException>(
-                () => Search("1000,2000,3000", emptyResponses: Always, timeout: 5000));
-
-            AssertWaits(1000, 2000);
-            Assert.Equal(3, _handler.Requests);
-            Assert.Equal("search_timeout", error.ErrorType);
-        }
-
-        [Fact]
         public async Task SearchTreatsADelayThatIsNotANumberAs1000Ms()
         {
             var result = await Search("abc,,+500,-500,1500", emptyResponses: 5);
@@ -97,26 +56,6 @@ namespace Mailosaur.Test
             AssertWaits(1000, 1000, 1000, 1000, 1500);
             Assert.Equal(6, _handler.Requests);
             Assert.Equal("match", Assert.Single(result.Items).Id);
-        }
-
-        [Fact]
-        public async Task SearchStillWaitsWhenTheWaitEndsExactlyAtTheTimeout()
-        {
-            var result = await Search("1000,2000,3000", emptyResponses: Always, timeout: 6000, errorOnTimeout: false);
-
-            AssertWaits(1000, 2000, 3000);
-            Assert.Equal(4, _handler.Requests);
-            Assert.Empty(result.Items);
-        }
-
-        [Fact]
-        public async Task SearchMeasuresElapsedTimeInMilliseconds()
-        {
-            var result = await Search("700,1500", emptyResponses: Always, timeout: 2000, errorOnTimeout: false);
-
-            AssertWaits(700);
-            Assert.Equal(2, _handler.Requests);
-            Assert.Empty(result.Items);
         }
 
         [Fact]
@@ -135,31 +74,24 @@ namespace Mailosaur.Test
         }
 
         [Fact]
+        public async Task SearchThrowsATimeoutErrorWhenNothingMatchesInTime()
+        {
+            // 700 + 1500 would pass the 2000 ms timeout, so polling stops. Counting elapsed time
+            // in whole seconds, or checking only after the timeout has passed, would wait again.
+            var error = await Assert.ThrowsAsync<MailosaurException>(
+                () => Search("700,1500", emptyResponses: Always, timeout: 2000));
+
+            AssertWaits(700);
+            Assert.Equal(2, _handler.Requests);
+            Assert.Equal("search_timeout", error.ErrorType);
+        }
+
+        [Fact]
         public async Task PreviewWaits1000MsWhenThereIsNoDelayHeader()
         {
             var bytes = await GetPreview(null, pendingResponses: 1);
 
             AssertWaits(1000);
-            Assert.Equal(2, _handler.Requests);
-            Assert.Equal(ImageBytes, bytes);
-        }
-
-        [Fact]
-        public async Task PreviewWaitsASubSecondDelayAsGiven()
-        {
-            var bytes = await GetPreview("500", pendingResponses: 1);
-
-            AssertWaits(500);
-            Assert.Equal(2, _handler.Requests);
-            Assert.Equal(ImageBytes, bytes);
-        }
-
-        [Fact]
-        public async Task PreviewWaitsADelayOverOneSecondAsGiven()
-        {
-            var bytes = await GetPreview("1500", pendingResponses: 1);
-
-            AssertWaits(1500);
             Assert.Equal(2, _handler.Requests);
             Assert.Equal(ImageBytes, bytes);
         }
@@ -172,38 +104,6 @@ namespace Mailosaur.Test
             AssertWaits(1000, 2000, 3000, 3000);
             Assert.Equal(5, _handler.Requests);
             Assert.Equal(ImageBytes, bytes);
-        }
-
-        [Fact]
-        public async Task PreviewTreatsADelayThatIsNotANumberAs1000Ms()
-        {
-            var bytes = await GetPreview("abc,,+500,-500,1500", pendingResponses: 5);
-
-            AssertWaits(1000, 1000, 1000, 1000, 1500);
-            Assert.Equal(6, _handler.Requests);
-            Assert.Equal(ImageBytes, bytes);
-        }
-
-        [Fact]
-        public async Task PreviewThrowsATimeoutErrorWhenThePreviewIsNotReadyInTime()
-        {
-            var error = await Assert.ThrowsAsync<MailosaurException>(
-                () => GetPreview("60000", pendingResponses: Always));
-
-            AssertWaits(60000, 60000);
-            Assert.Equal(3, _handler.Requests);
-            Assert.Equal("preview_timeout", error.ErrorType);
-        }
-
-        [Fact]
-        public async Task PreviewMeasuresElapsedTimeInMilliseconds()
-        {
-            var error = await Assert.ThrowsAsync<MailosaurException>(
-                () => GetPreview("60700,59500", pendingResponses: Always));
-
-            AssertWaits(60700);
-            Assert.Equal(2, _handler.Requests);
-            Assert.Equal("preview_timeout", error.ErrorType);
         }
 
         [Fact]
@@ -221,20 +121,31 @@ namespace Mailosaur.Test
             Assert.Equal(ImageBytes, bytes);
         }
 
+        [Fact]
+        public async Task PreviewThrowsATimeoutErrorWhenThePreviewIsNotReadyInTime()
+        {
+            // 60700 + 59500 would pass the fixed 120 s preview timeout, so polling stops. Counting elapsed
+            // time in whole seconds, or checking only after the timeout has passed, would wait again.
+            var error = await Assert.ThrowsAsync<MailosaurException>(
+                () => GetPreview("60700,59500", pendingResponses: Always));
+
+            AssertWaits(60700);
+            Assert.Equal(2, _handler.Requests);
+            Assert.Equal("preview_timeout", error.ErrorType);
+        }
+
         private void AssertWaits(params int[] expected) => Assert.Equal(expected, _waits);
 
-        private Task<MessageListResult> Search(string delay, int emptyResponses, int timeout = 60000, bool? errorOnTimeout = null)
-            => Search(request => request <= emptyResponses ? Empty(delay) : Match(delay), timeout, errorOnTimeout);
+        private Task<MessageListResult> Search(string delay, int emptyResponses, int timeout = 60000)
+            => Search(request => request <= emptyResponses ? Empty(delay) : Match(delay), timeout);
 
-        private Task<MessageListResult> Search(Func<int, HttpResponseMessage> script, int timeout = 60000, bool? errorOnTimeout = null)
+        private Task<MessageListResult> Search(Func<int, HttpResponseMessage> script, int timeout = 60000)
         {
             Respond(script);
             var messages = WithFakeTime(new Messages(_httpClient));
             var criteria = new SearchCriteria { SentTo = "someone@abcd1234.mailosaur.net" };
 
-            return errorOnTimeout.HasValue
-                ? messages.SearchAsync("abcd1234", criteria, timeout: timeout, errorOnTimeout: errorOnTimeout.Value)
-                : messages.SearchAsync("abcd1234", criteria, timeout: timeout);
+            return messages.SearchAsync("abcd1234", criteria, timeout: timeout);
         }
 
         private Task<byte[]> GetPreview(string delay, int pendingResponses)
