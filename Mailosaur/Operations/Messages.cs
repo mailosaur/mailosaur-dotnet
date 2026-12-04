@@ -339,8 +339,10 @@ namespace Mailosaur.Operations
 
                 pollCount++;
 
+                var elapsed = (int)(UtcNow() - startTime).TotalMilliseconds;
+
                 // Stop if timeout will be exceeded
-                if (((int)(UtcNow() - startTime).TotalMilliseconds) + delay > timeout)
+                if (delay > timeout - elapsed)
                 {
                     if (errorOnTimeout == false)
                     {

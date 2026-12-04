@@ -141,8 +141,10 @@ namespace Mailosaur.Operations
 
                 pollCount++;
 
+                var elapsed = (int)(UtcNow() - startTime).TotalMilliseconds;
+
                 // Stop if timeout will be exceeded
-                if (((int)(UtcNow() - startTime).TotalMilliseconds) + delay > timeout)
+                if (delay > timeout - elapsed)
                 {
                     throw new MailosaurException(
                         $"An email preview was not generated in time. The email client may not be available, or the preview ID [{id}] may be incorrect.",
