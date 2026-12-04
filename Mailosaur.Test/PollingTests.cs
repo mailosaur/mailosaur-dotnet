@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using Mailosaur.Models;
 using Mailosaur.Operations;
 using Xunit;
+using Xunit.Sdk;
 
 namespace Mailosaur.Test
 {
@@ -18,7 +19,6 @@ namespace Mailosaur.Test
 
         private readonly List<int> _waits = new List<int>();
         private DateTime _now = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
-        private int _requests;
         private ScriptedHandler _handler;
         private HttpClient _httpClient;
 
@@ -34,7 +34,7 @@ namespace Mailosaur.Test
             var result = await Search(null, emptyResponses: 1);
 
             AssertWaits(1000);
-            Assert.Equal(2, _requests);
+            Assert.Equal(2, _handler.Requests);
             Assert.Equal("match", Assert.Single(result.Items).Id);
         }
 
@@ -44,7 +44,7 @@ namespace Mailosaur.Test
             var result = await Search("500", emptyResponses: 1);
 
             AssertWaits(500);
-            Assert.Equal(2, _requests);
+            Assert.Equal(2, _handler.Requests);
             Assert.Equal("match", Assert.Single(result.Items).Id);
         }
 
@@ -54,7 +54,7 @@ namespace Mailosaur.Test
             var result = await Search("1500", emptyResponses: 1);
 
             AssertWaits(1500);
-            Assert.Equal(2, _requests);
+            Assert.Equal(2, _handler.Requests);
             Assert.Equal("match", Assert.Single(result.Items).Id);
         }
 
@@ -64,7 +64,7 @@ namespace Mailosaur.Test
             var result = await Search("1000,2000,3000", emptyResponses: 4);
 
             AssertWaits(1000, 2000, 3000, 3000);
-            Assert.Equal(5, _requests);
+            Assert.Equal(5, _handler.Requests);
             Assert.Equal("match", Assert.Single(result.Items).Id);
         }
 
@@ -74,7 +74,7 @@ namespace Mailosaur.Test
             var result = await Search("1000,2000,3000", emptyResponses: Always, timeout: 5000, errorOnTimeout: false);
 
             AssertWaits(1000, 2000);
-            Assert.Equal(3, _requests);
+            Assert.Equal(3, _handler.Requests);
             Assert.Empty(result.Items);
         }
 
@@ -85,17 +85,17 @@ namespace Mailosaur.Test
                 () => Search("1000,2000,3000", emptyResponses: Always, timeout: 5000));
 
             AssertWaits(1000, 2000);
-            Assert.Equal(3, _requests);
+            Assert.Equal(3, _handler.Requests);
             Assert.Equal("search_timeout", error.ErrorType);
         }
 
         [Fact]
         public async Task SearchTreatsADelayThatIsNotANumberAs1000Ms()
         {
-            var result = await Search("abc,,1500", emptyResponses: 3);
+            var result = await Search("abc,,+500,-500,1500", emptyResponses: 5);
 
-            AssertWaits(1000, 1000, 1500);
-            Assert.Equal(4, _requests);
+            AssertWaits(1000, 1000, 1000, 1000, 1500);
+            Assert.Equal(6, _handler.Requests);
             Assert.Equal("match", Assert.Single(result.Items).Id);
         }
 
@@ -105,8 +105,33 @@ namespace Mailosaur.Test
             var result = await Search("1000,2000,3000", emptyResponses: Always, timeout: 6000, errorOnTimeout: false);
 
             AssertWaits(1000, 2000, 3000);
-            Assert.Equal(4, _requests);
+            Assert.Equal(4, _handler.Requests);
             Assert.Empty(result.Items);
+        }
+
+        [Fact]
+        public async Task SearchMeasuresElapsedTimeInMilliseconds()
+        {
+            var result = await Search("700,1500", emptyResponses: Always, timeout: 2000, errorOnTimeout: false);
+
+            AssertWaits(700);
+            Assert.Equal(2, _handler.Requests);
+            Assert.Empty(result.Items);
+        }
+
+        [Fact]
+        public async Task SearchReadsTheDelayFromTheLatestResponse()
+        {
+            var result = await Search(request => request switch
+            {
+                1 => Empty("500"),
+                2 => Empty("1500"),
+                _ => Match(null),
+            });
+
+            AssertWaits(500, 1500);
+            Assert.Equal(3, _handler.Requests);
+            Assert.Equal("match", Assert.Single(result.Items).Id);
         }
 
         [Fact]
@@ -115,7 +140,7 @@ namespace Mailosaur.Test
             var bytes = await GetPreview(null, pendingResponses: 1);
 
             AssertWaits(1000);
-            Assert.Equal(2, _requests);
+            Assert.Equal(2, _handler.Requests);
             Assert.Equal(ImageBytes, bytes);
         }
 
@@ -125,7 +150,7 @@ namespace Mailosaur.Test
             var bytes = await GetPreview("500", pendingResponses: 1);
 
             AssertWaits(500);
-            Assert.Equal(2, _requests);
+            Assert.Equal(2, _handler.Requests);
             Assert.Equal(ImageBytes, bytes);
         }
 
@@ -135,7 +160,7 @@ namespace Mailosaur.Test
             var bytes = await GetPreview("1500", pendingResponses: 1);
 
             AssertWaits(1500);
-            Assert.Equal(2, _requests);
+            Assert.Equal(2, _handler.Requests);
             Assert.Equal(ImageBytes, bytes);
         }
 
@@ -145,17 +170,17 @@ namespace Mailosaur.Test
             var bytes = await GetPreview("1000,2000,3000", pendingResponses: 4);
 
             AssertWaits(1000, 2000, 3000, 3000);
-            Assert.Equal(5, _requests);
+            Assert.Equal(5, _handler.Requests);
             Assert.Equal(ImageBytes, bytes);
         }
 
         [Fact]
         public async Task PreviewTreatsADelayThatIsNotANumberAs1000Ms()
         {
-            var bytes = await GetPreview("abc,,1500", pendingResponses: 3);
+            var bytes = await GetPreview("abc,,+500,-500,1500", pendingResponses: 5);
 
-            AssertWaits(1000, 1000, 1500);
-            Assert.Equal(4, _requests);
+            AssertWaits(1000, 1000, 1000, 1000, 1500);
+            Assert.Equal(6, _handler.Requests);
             Assert.Equal(ImageBytes, bytes);
         }
 
@@ -166,15 +191,44 @@ namespace Mailosaur.Test
                 () => GetPreview("60000", pendingResponses: Always));
 
             AssertWaits(60000, 60000);
-            Assert.Equal(3, _requests);
+            Assert.Equal(3, _handler.Requests);
             Assert.Equal("preview_timeout", error.ErrorType);
+        }
+
+        [Fact]
+        public async Task PreviewMeasuresElapsedTimeInMilliseconds()
+        {
+            var error = await Assert.ThrowsAsync<MailosaurException>(
+                () => GetPreview("60700,59500", pendingResponses: Always));
+
+            AssertWaits(60700);
+            Assert.Equal(2, _handler.Requests);
+            Assert.Equal("preview_timeout", error.ErrorType);
+        }
+
+        [Fact]
+        public async Task PreviewReadsTheDelayFromTheLatestResponse()
+        {
+            var bytes = await GetPreview(request => request switch
+            {
+                1 => Pending("500"),
+                2 => Pending("1500"),
+                _ => Ready(null),
+            });
+
+            AssertWaits(500, 1500);
+            Assert.Equal(3, _handler.Requests);
+            Assert.Equal(ImageBytes, bytes);
         }
 
         private void AssertWaits(params int[] expected) => Assert.Equal(expected, _waits);
 
         private Task<MessageListResult> Search(string delay, int emptyResponses, int timeout = 60000, bool errorOnTimeout = true)
+            => Search(request => request <= emptyResponses ? Empty(delay) : Match(delay), timeout, errorOnTimeout);
+
+        private Task<MessageListResult> Search(Func<int, HttpResponseMessage> script, int timeout = 60000, bool errorOnTimeout = true)
         {
-            Respond(request => request <= emptyResponses ? Empty(delay) : Match(delay));
+            Respond(script);
             var messages = WithFakeTime(new Messages(_httpClient));
             var criteria = new SearchCriteria { SentTo = "someone@abcd1234.mailosaur.net" };
 
@@ -182,8 +236,11 @@ namespace Mailosaur.Test
         }
 
         private Task<byte[]> GetPreview(string delay, int pendingResponses)
+            => GetPreview(request => request <= pendingResponses ? Pending(delay) : Ready(delay));
+
+        private Task<byte[]> GetPreview(Func<int, HttpResponseMessage> script)
         {
-            Respond(request => request <= pendingResponses ? Pending(delay) : Ready(delay));
+            Respond(script);
             var files = WithFakeTime(new Files(_httpClient));
 
             return files.GetPreviewAsync("preview-id");
@@ -203,7 +260,7 @@ namespace Mailosaur.Test
 
         private void Respond(Func<int, HttpResponseMessage> script)
         {
-            _handler = new ScriptedHandler(() => script(++_requests));
+            _handler = new ScriptedHandler(script);
             _httpClient = new HttpClient(_handler, disposeHandler: false)
             {
                 BaseAddress = new Uri("https://mailosaur.test/")
@@ -237,15 +294,23 @@ namespace Mailosaur.Test
 
         private sealed class ScriptedHandler : HttpMessageHandler
         {
-            private readonly Func<HttpResponseMessage> _next;
+            private const int MaxRequests = 20;
+            private readonly Func<int, HttpResponseMessage> _script;
 
-            public ScriptedHandler(Func<HttpResponseMessage> next)
+            public ScriptedHandler(Func<int, HttpResponseMessage> script)
             {
-                _next = next;
+                _script = script;
             }
 
+            public int Requests { get; private set; }
+
             protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-                => Task.FromResult(_next());
+            {
+                if (++Requests > MaxRequests)
+                    throw new XunitException($"The fake API received more than {MaxRequests} requests, so polling did not stop at the timeout.");
+
+                return Task.FromResult(_script(Requests));
+            }
         }
     }
 }
