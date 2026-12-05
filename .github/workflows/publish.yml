@@ -11,6 +11,9 @@ jobs:
   publish:
     runs-on: ${{ vars.LINUX }}
     timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - name: Checkout source code
         uses: actions/checkout@v4
@@ -24,7 +27,14 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: ${{ vars.DOTNET_VERSION }}
+      - name: NuGet login
+        id: login
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+        with:
+          user: mailosaur.com
       - name: Deploy
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
         run: |
           version=`git describe --abbrev=0 --tags` &&	
           sed -i s/9\.\[0-9]\.\[0-9]/$version/g Mailosaur/Mailosaur.csproj &&	
@@ -32,7 +42,7 @@ jobs:
 
           cd Mailosaur &&	
           dotnet pack -o nuget &&	
-          dotnet nuget push nuget/Mailosaur.$version.nupkg -s https://www.nuget.org/ -k ${{ secrets.NUGET_KEY }}
+          dotnet nuget push nuget/Mailosaur.$version.nupkg -s https://www.nuget.org/ -k "$NUGET_API_KEY"
       - name: Send notifications
         if: ${{ always() }}
         uses: ./.github/actions/notify
