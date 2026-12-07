@@ -29,7 +29,7 @@ namespace Mailosaur.Test
             {
                 var ex = Assert.Throws<MailosaurException>(delegate
                 {
-                    client.Servers.Get("not_found");
+                    client.Servers.Get("notfound");
                 });
 
                 Assert.Equal("Not found, check input parameters.", ex.Message);
